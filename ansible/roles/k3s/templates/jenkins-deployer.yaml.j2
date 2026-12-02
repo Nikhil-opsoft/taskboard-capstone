@@ -1,0 +1,38 @@
+# Managed by Ansible.
+# The application namespace and a deploy identity for Jenkins that can manage resources
+# only inside this namespace (least privilege: it cannot touch other namespaces or the cluster).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ app_namespace }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: jenkins-deployer
+  namespace: {{ app_namespace }}
+---
+# Built-in "admin" ClusterRole, granted only inside the namespace through a RoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: jenkins-deployer-admin
+  namespace: {{ app_namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: jenkins-deployer
+    namespace: {{ app_namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin
+---
+# Long-lived token for the service account; Jenkins receives it inside a kubeconfig credential
+apiVersion: v1
+kind: Secret
+metadata:
+  name: jenkins-deployer-token
+  namespace: {{ app_namespace }}
+  annotations:
+    kubernetes.io/service-account.name: jenkins-deployer
+type: kubernetes.io/service-account-token

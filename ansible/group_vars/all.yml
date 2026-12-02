@@ -11,3 +11,7 @@ sonar_url: "http://localhost:9000"
 sonar_gate_name: capstone-gate
 # Shared Docker network: Jenkins and SonarQube reach each other by name
 cicd_network: cicd
+
+# Kubernetes (k3s)
+k3s_node_name: capstone
+app_namespace: taskboard

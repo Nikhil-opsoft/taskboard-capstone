@@ -8,3 +8,4 @@
     - java          # JDK 17 + Maven for builds
     - housekeeping  # health-check / cleanup script on cron
     - sonarqube     # code-quality server + quality gate (Docker Compose)
+    - k3s           # single-node Kubernetes + app namespace + Jenkins deploy identity

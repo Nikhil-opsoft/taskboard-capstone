@@ -1,0 +1,64 @@
+---
+- name: Download the official k3s installer
+  ansible.builtin.get_url:
+    url: https://get.k3s.io
+    dest: /usr/local/bin/k3s-install.sh
+    mode: "0755"
+
+- name: Install k3s (single-node server, includes Traefik ingress); skipped once k3s exists
+  ansible.builtin.command: /usr/local/bin/k3s-install.sh
+  args:
+    creates: /usr/local/bin/k3s
+  environment:
+    INSTALL_K3S_CHANNEL: stable
+    INSTALL_K3S_EXEC: "server --node-name {{ k3s_node_name }} --write-kubeconfig-mode 0600"
+
+- name: Wait until the node is Ready (kubectl wait blocks until the condition is true or the timeout passes)
+  ansible.builtin.command: k3s kubectl wait --for=condition=Ready node/{{ k3s_node_name }} --timeout=300s
+  register: node_ready
+  until: node_ready.rc == 0
+  retries: 3
+  delay: 10
+  changed_when: false
+
+- name: kubeconfig folder for the working user
+  ansible.builtin.file:
+    path: "/home/{{ working_user }}/.kube"
+    state: directory
+    owner: "{{ working_user }}"
+    group: "{{ working_user }}"
+    mode: "0700"
+
+- name: Give the working user cluster access (kubectl works without sudo)
+  ansible.builtin.copy:
+    src: /etc/rancher/k3s/k3s.yaml
+    dest: "/home/{{ working_user }}/.kube/config"
+    remote_src: true
+    owner: "{{ working_user }}"
+    group: "{{ working_user }}"
+    mode: "0600"
+
+# k3s' kubectl reads /etc/rancher/k3s/k3s.yaml (root-only) unless KUBECONFIG says otherwise.
+# Set it at the very top of .bashrc so it also applies to non-interactive "ssh host 'kubectl ...'" commands.
+- name: Point kubectl at the working user's own kubeconfig
+  ansible.builtin.lineinfile:
+    path: "/home/{{ working_user }}/.bashrc"
+    line: "export KUBECONFIG=$HOME/.kube/config"
+    insertbefore: BOF
+
+- name: Folder for cluster bootstrap manifests
+  ansible.builtin.file:
+    path: /opt/k3s-bootstrap
+    state: directory
+    mode: "0750"
+
+- name: Namespace + Jenkins deploy identity (manifest)
+  ansible.builtin.template:
+    src: jenkins-deployer.yaml.j2
+    dest: /opt/k3s-bootstrap/jenkins-deployer.yaml
+    mode: "0640"
+
+- name: Apply it (kubectl apply only reports a change when something really changed)
+  ansible.builtin.command: k3s kubectl apply -f /opt/k3s-bootstrap/jenkins-deployer.yaml
+  register: rbac_apply
+  changed_when: "'created' in rbac_apply.stdout or 'configured' in rbac_apply.stdout"
