@@ -7,3 +7,4 @@
     - docker        # container engine (Jenkins builds images on the host)
     - java          # JDK 17 + Maven for builds
     - housekeeping  # health-check / cleanup script on cron
+    - sonarqube     # code-quality server + quality gate (Docker Compose)

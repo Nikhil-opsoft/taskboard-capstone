@@ -1,0 +1,205 @@
+---
+- name: Kernel settings SonarQube's search engine needs (persisted across reboots)
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-sonarqube.conf
+    state: present
+    reload: true
+  loop:
+    - { name: vm.max_map_count, value: "524288" }
+    - { name: fs.file-max, value: "131072" }
+
+- name: SonarQube directory
+  ansible.builtin.file:
+    path: /opt/sonarqube
+    state: directory
+    mode: "0750"
+
+- name: Compose file (contains the DB password, so root-only)
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: /opt/sonarqube/docker-compose.yml
+    mode: "0600"
+
+- name: Start SonarQube and its database
+  ansible.builtin.command: docker compose -f /opt/sonarqube/docker-compose.yml up -d
+  register: compose_up
+  changed_when: "'Started' in compose_up.stderr or 'Created' in compose_up.stderr or 'Recreated' in compose_up.stderr"
+
+- name: Wait until SonarQube reports UP (first start takes a few minutes)
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/system/status"
+    return_content: true
+  register: sonar_status
+  until: sonar_status.json is defined and sonar_status.json.status == "UP"
+  retries: 40
+  delay: 10
+
+# ---------- configuration through the SonarQube API (each step checks first, so re-runs change nothing) ----------
+- name: Is the admin password already changed?
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/authentication/validate"
+    user: admin
+    password: "{{ sonar_admin_password }}"
+    force_basic_auth: true
+  register: admin_check
+
+- name: Replace the default admin/admin password
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/users/change_password"
+    method: POST
+    user: admin
+    password: admin
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body: { login: admin, previousPassword: admin, password: "{{ sonar_admin_password }}" }
+    status_code: 204
+  when: not admin_check.json.valid
+  changed_when: true
+  no_log: true
+
+- name: Read the webhook-validation setting
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/settings/values?keys=sonar.validateWebhooks"
+    user: admin
+    password: "{{ sonar_admin_password }}"
+    force_basic_auth: true
+  register: validate_setting
+
+- name: Turn off webhook URL validation (Jenkins is on a private Docker network)
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/settings/set"
+    method: POST
+    user: admin
+    password: "{{ sonar_admin_password }}"
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body: { key: sonar.validateWebhooks, value: "false" }
+    status_code: 204
+  when: (validate_setting.json.settings | selectattr('key','equalto','sonar.validateWebhooks') | map(attribute='value') | first | default('true')) != 'false'
+  changed_when: true
+
+- name: Does the custom quality gate exist?
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/qualitygates/show?name={{ sonar_gate_name }}"
+    user: admin
+    password: "{{ sonar_admin_password }}"
+    force_basic_auth: true
+    status_code: [200, 404]
+  register: gate_check
+
+- name: Create the quality gate
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/qualitygates/create"
+    method: POST
+    user: admin
+    password: "{{ sonar_admin_password }}"
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body: { name: "{{ sonar_gate_name }}" }
+  when: gate_check.status == 404
+  changed_when: true
+
+- name: Gate conditions (fail the build if any is not met)
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/qualitygates/create_condition"
+    method: POST
+    user: admin
+    password: "{{ sonar_admin_password }}"
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body: { gateName: "{{ sonar_gate_name }}", metric: "{{ item.metric }}", op: "{{ item.op }}", error: "{{ item.error }}" }
+    status_code: [200, 400]
+  loop:
+    - { metric: coverage, op: LT, error: "70" }                          # at least 70% test coverage
+    - { metric: new_security_rating, op: GT, error: "1" }               # no new vulnerabilities (rating must be A)
+    - { metric: new_reliability_rating, op: GT, error: "1" }            # no new bugs (rating must be A)
+    - { metric: new_security_hotspots_reviewed, op: LT, error: "100" }  # every new security hotspot reviewed
+  register: conditions
+  # SonarQube may add some conditions to a new gate itself; "already exists" is the desired state, not an error
+  changed_when: conditions.status == 200
+  failed_when: conditions.status == 400 and 'already exists' not in (conditions.json.errors | map(attribute='msg') | join(' '))
+
+- name: Which gate is the default?
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/qualitygates/list"
+    user: admin
+    password: "{{ sonar_admin_password }}"
+    force_basic_auth: true
+  register: gate_list
+
+- name: Make it the default gate for all projects
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/qualitygates/set_as_default"
+    method: POST
+    user: admin
+    password: "{{ sonar_admin_password }}"
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body: { name: "{{ sonar_gate_name }}" }
+    status_code: 204
+  when: (gate_list.json.qualitygates | selectattr('isDefault') | map(attribute='name') | first) != sonar_gate_name
+  changed_when: true
+
+- name: Is there already a webhook to Jenkins?
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/webhooks/list"
+    user: admin
+    password: "{{ sonar_admin_password }}"
+    force_basic_auth: true
+  register: hooks
+
+- name: Webhook that reports the gate result back to Jenkins
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/webhooks/create"
+    method: POST
+    user: admin
+    password: "{{ sonar_admin_password }}"
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body: { name: jenkins, url: "http://jenkins:8080/sonarqube-webhook/" }
+  when: hooks.json.webhooks | selectattr('name','equalto','jenkins') | list | length == 0
+  changed_when: true
+
+- name: Is a Jenkins token already saved on the laptop?
+  ansible.builtin.stat:
+    path: "{{ secrets_dir }}/sonar_token"
+  delegate_to: localhost
+  become: false
+  register: token_file
+
+- name: Remove any old token named jenkins (its value can only be read once, at creation)
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/user_tokens/revoke"
+    method: POST
+    user: admin
+    password: "{{ sonar_admin_password }}"
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body: { name: jenkins }
+    status_code: [204, 404]   # 404 = there was no old token, which is fine
+  when: not token_file.stat.exists
+
+- name: Generate the analysis token for Jenkins
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/user_tokens/generate"
+    method: POST
+    user: admin
+    password: "{{ sonar_admin_password }}"
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body: { name: jenkins }
+  register: new_token
+  when: not token_file.stat.exists
+  no_log: true   # never print the token
+
+- name: Save the token on the laptop (used later when Jenkins is configured)
+  ansible.builtin.copy:
+    content: "{{ new_token.json.token }}"
+    dest: "{{ secrets_dir }}/sonar_token"
+    mode: "0600"
+  delegate_to: localhost
+  become: false
+  when: not token_file.stat.exists
+  no_log: true
