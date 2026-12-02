@@ -1,0 +1,9 @@
+---
+- name: Configure the capstone host
+  hosts: capstone
+  become: true
+  roles:
+    - common        # base packages, working user, SSH hardening
+    - docker        # container engine (Jenkins builds images on the host)
+    - java          # JDK 17 + Maven for builds
+    - housekeeping  # health-check / cleanup script on cron

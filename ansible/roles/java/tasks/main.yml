@@ -1,0 +1,5 @@
+---
+- name: Install JDK 17 and Maven
+  ansible.builtin.apt:
+    name: [openjdk-17-jdk-headless, maven]
+    state: present

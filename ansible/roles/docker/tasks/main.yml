@@ -1,0 +1,17 @@
+---
+- name: Install Docker engine and buildx
+  ansible.builtin.apt:
+    name: [docker.io, docker-buildx]
+    state: present
+
+- name: Docker starts now and at boot
+  ansible.builtin.systemd_service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Working user may use Docker
+  ansible.builtin.user:
+    name: "{{ working_user }}"
+    groups: docker
+    append: true
