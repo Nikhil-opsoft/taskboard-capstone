@@ -167,7 +167,25 @@
     path: "{{ secrets_dir }}/sonar_token"
   delegate_to: localhost
   become: false
-  register: token_file
+  register: token_saved
+
+# After a rebuild SonarQube starts empty, so a token saved on the laptop may no longer exist on the server.
+# Ask SonarQube whether the saved token still works; create a new one only if it is missing or invalid.
+- name: Does the saved token still work on this SonarQube?
+  ansible.builtin.uri:
+    url: "{{ sonar_url }}/api/authentication/validate"
+    user: "{{ lookup('ansible.builtin.file', secrets_dir + '/sonar_token') }}"
+    password: ""
+    force_basic_auth: true
+  register: token_check
+  when: token_saved.stat.exists
+  no_log: true
+
+- name: Decide whether a new token is needed
+  ansible.builtin.set_fact:
+    token_file:
+      stat:
+        exists: "{{ token_saved.stat.exists and (token_check.json.valid | default(false)) }}"
 
 - name: Remove any old token named jenkins (its value can only be read once, at creation)
   ansible.builtin.uri:
@@ -179,7 +197,7 @@
     body_format: form-urlencoded
     body: { name: jenkins }
     status_code: [204, 404]   # 404 = there was no old token, which is fine
-  when: not token_file.stat.exists
+  when: not (token_file.stat.exists | bool)
 
 - name: Generate the analysis token for Jenkins
   ansible.builtin.uri:
@@ -191,7 +209,7 @@
     body_format: form-urlencoded
     body: { name: jenkins }
   register: new_token
-  when: not token_file.stat.exists
+  when: not (token_file.stat.exists | bool)
   no_log: true   # never print the token
 
 - name: Save the token on the laptop (used later when Jenkins is configured)
@@ -201,5 +219,5 @@
     mode: "0600"
   delegate_to: localhost
   become: false
-  when: not token_file.stat.exists
+  when: not (token_file.stat.exists | bool)
   no_log: true
