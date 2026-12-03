@@ -1,0 +1,84 @@
+# Values for the prometheus-community "prometheus" Helm chart, installed on k3s by Ansible.
+# Lightweight on purpose: Prometheus server + node-exporter + kube-state-metrics, no Alertmanager.
+server:
+  global:
+    scrape_interval: 15s
+    evaluation_interval: 15s
+  retention: 3d
+  persistentVolume:
+    size: 5Gi
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+  service:
+    type: LoadBalancer        # k3s exposes it on host port 9090 (open to my IP only in the security group)
+    servicePort: 9090
+
+alertmanager:
+  enabled: false              # alerts are shown in Prometheus and Grafana; no notification channel in this lab
+prometheus-pushgateway:
+  enabled: false
+prometheus-node-exporter:
+  enabled: true               # node (host) CPU, memory, disk metrics
+kube-state-metrics:
+  enabled: true               # Kubernetes object metrics: deployments, replicas, pod restarts
+
+# What is scraped (the chart's default jobs):
+#  - kubernetes-pods: every pod annotated prometheus.io/scrape=true -> the Taskboard app (/actuator/prometheus)
+#  - kubernetes-service-endpoints: node-exporter and kube-state-metrics
+#  - kubernetes-nodes-cadvisor: per-container CPU and memory
+
+serverFiles:
+  alerting_rules.yml:
+    groups:
+      - name: taskboard
+        rules:
+          - alert: TaskboardDown
+            expr: sum(up{app="taskboard"}) < 1 or absent(up{app="taskboard"})
+            for: 1m
+            labels: { severity: critical }
+            annotations:
+              summary: "Taskboard is down: no pod can be scraped"
+              description: "Users are affected: no Taskboard pod has answered Prometheus for 1 minute."
+
+          - alert: TaskboardHighErrorRate
+            expr: |
+              sum(rate(http_server_requests_seconds_count{application="taskboard", status=~"5.."}[2m]))
+                / sum(rate(http_server_requests_seconds_count{application="taskboard"}[2m])) > 0.05
+            for: 1m
+            labels: { severity: critical }
+            annotations:
+              summary: "More than 5% of Taskboard requests fail with 5xx"
+              description: "Error rate is {{ $value | humanizePercentage }} over the last 2 minutes."
+
+          - alert: TaskboardSlowResponses
+            expr: |
+              sum(rate(http_server_requests_seconds_sum{application="taskboard", uri!~"/actuator.*"}[2m]))
+                / sum(rate(http_server_requests_seconds_count{application="taskboard", uri!~"/actuator.*"}[2m])) > 1
+            for: 2m
+            labels: { severity: warning }
+            annotations:
+              summary: "Average Taskboard response time is above 1 second"
+
+          - alert: TaskboardPodRestarting
+            expr: increase(kube_pod_container_status_restarts_total{namespace="taskboard"}[10m]) > 2
+            labels: { severity: warning }
+            annotations:
+              summary: "A Taskboard pod restarted more than twice in 10 minutes"
+              description: "Pod {{ $labels.pod }} keeps restarting (crash loop or failing liveness probe)."
+
+          - alert: TaskboardReplicasMissing
+            expr: kube_deployment_status_replicas_available{namespace="taskboard", deployment="taskboard"} < 2
+            for: 2m
+            labels: { severity: warning }
+            annotations:
+              summary: "Fewer than 2 Taskboard replicas are available"
+
+      - name: host
+        rules:
+          - alert: HostHighMemory
+            expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.9
+            for: 5m
+            labels: { severity: warning }
+            annotations:
+              summary: "Host memory use above 90%"

@@ -25,3 +25,8 @@ jenkins_url: "http://{{ ansible_host }}:8080/"
 jenkins_admin_password: "{{ lookup('ansible.builtin.password', secrets_dir + '/jenkins_admin_password chars=ascii_letters,digits length=24') }}"
 sonar_token: "{{ lookup('ansible.builtin.file', secrets_dir + '/sonar_token') }}"
 github_token: "{{ lookup('ansible.builtin.file', secrets_dir + '/github_token') }}"
+
+# Monitoring (Prometheus via Helm on k3s, Grafana provisioned from the repository)
+monitoring_namespace: monitoring
+grafana_version: "12.0.2"
+grafana_admin_password: "{{ lookup('ansible.builtin.password', secrets_dir + '/grafana_admin_password chars=ascii_letters,digits length=24') }}"
