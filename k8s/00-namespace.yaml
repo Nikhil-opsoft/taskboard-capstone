@@ -1,0 +1,7 @@
+# The application's namespace.
+# Created once by Ansible (cluster bootstrap), because the pipeline's deploy identity may manage
+# resources only *inside* this namespace and cannot create namespaces. The pipeline skips this file.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: taskboard

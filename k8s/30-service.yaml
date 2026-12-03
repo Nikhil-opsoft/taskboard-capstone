@@ -1,0 +1,15 @@
+# Stable internal address for the pods; spreads requests over all *ready* pods
+apiVersion: v1
+kind: Service
+metadata:
+  name: taskboard
+  namespace: taskboard
+  labels:
+    app: taskboard
+spec:
+  selector:
+    app: taskboard
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

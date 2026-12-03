@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: taskboard
+  namespace: taskboard
+  labels:
+    app: taskboard
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5            # keeps old versions available for "kubectl rollout undo"
+  selector:
+    matchLabels:
+      app: taskboard
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0              # never go below 2 serving pods during an update
+      maxSurge: 1                    # start one new pod at a time
+  template:
+    metadata:
+      labels:
+        app: taskboard
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /actuator/prometheus
+    spec:
+      # Pull secret for the private ECR registry. Created by the pipeline from a fresh ECR token
+      # (tokens expire after 12 h), so it is never committed.
+      imagePullSecrets:
+        - name: ecr-pull
+      terminationGracePeriodSeconds: 30   # the app needs up to 20 s to finish requests on shutdown
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: taskboard
+          image: __IMAGE__             # replaced by the pipeline with the ECR image it just pushed
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: taskboard-config
+          resources:
+            requests:                  # what the scheduler reserves for the pod
+              cpu: 100m
+              memory: 256Mi
+            limits:                    # the most the pod may use
+              cpu: 500m
+              memory: 512Mi
+          # Startup probe: gives the JVM up to 2 minutes to start before the other probes begin
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 5
+            failureThreshold: 24
+          # Liveness: if this fails, Kubernetes restarts the container (the app is stuck)
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          # Readiness: if this fails, the pod gets no traffic but is not restarted
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
