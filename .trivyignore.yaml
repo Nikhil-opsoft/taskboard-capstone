@@ -1,0 +1,21 @@
+# Documented Trivy exceptions. Used only by the blocking gate in the Jenkinsfile;
+# the full report still lists these findings. Each entry has a reason, is limited to one
+# library version, and expires, so the build fails again and forces a review.
+vulnerabilities:
+  - id: CVE-2026-47884
+    purls:
+      - pkg:maven/org.springframework/spring-webmvc@6.2.19
+    statement: >-
+      Remote code execution via XsltView. Fixed only in Spring Framework 7.0.9 (Spring Boot 4, a major upgrade
+      needing code changes, out of scope for this project). Not reachable: Taskboard is a JSON REST API with only
+      @RestController classes and no XSLT views or view resolvers (checked in src/). Accepted until Spring Boot 4 upgrade.
+    expired_at: 2027-01-31
+
+  - id: CVE-2026-47890
+    purls:
+      - pkg:maven/org.springframework/spring-webmvc@6.2.19
+    statement: >-
+      Stream corruption in Server-Sent Events with view rendering. Fixed only in Spring Framework 7.0.9.
+      Not reachable: Taskboard uses no Server-Sent Events (no SseEmitter / text/event-stream) and no WebFlux.
+      Accepted until Spring Boot 4 upgrade.
+    expired_at: 2027-01-31

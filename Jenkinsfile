@@ -74,8 +74,9 @@ pipeline {
                     trivy image --no-progress --scanners vuln --severity HIGH,CRITICAL --format table -o trivy-report.txt "$IMAGE"
                     trivy config --severity HIGH,CRITICAL --format table -o trivy-config-report.txt .
                 '''
-                // Gate: fail on any CRITICAL vulnerability that has a fix available
-                sh 'trivy image --no-progress --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"'
+                // Gate: fail on any CRITICAL vulnerability that has a fix available,
+                // except documented, expiring exceptions in .trivyignore.yaml (each with its reason)
+                sh 'trivy image --no-progress --scanners vuln --severity CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml --exit-code 1 "$IMAGE"'
             }
             post {
                 always {
