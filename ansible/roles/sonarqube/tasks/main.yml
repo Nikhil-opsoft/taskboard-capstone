@@ -25,7 +25,7 @@
 - name: Start SonarQube and its database
   ansible.builtin.command: docker compose -f /opt/sonarqube/docker-compose.yml up -d
   register: compose_up
-  changed_when: "'Started' in compose_up.stderr or 'Created' in compose_up.stderr or 'Recreated' in compose_up.stderr"
+  changed_when: compose_up.stderr is search('Container \S+\s+(Created|Recreated|Started)')
 
 - name: Wait until SonarQube reports UP (first start takes a few minutes)
   ansible.builtin.uri:

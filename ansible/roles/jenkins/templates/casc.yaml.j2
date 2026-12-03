@@ -1,0 +1,74 @@
+# Jenkins Configuration as Code. Managed by Ansible: manual changes in the UI are overwritten on the next run.
+# ${VAR} values are read from environment variables at Jenkins start-up (they come from jenkins.env).
+jenkins:
+  systemMessage: "Capstone CI. Configured by Ansible (JCasC); change this file, not the UI."
+  numExecutors: 2
+  mode: NORMAL
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+unclassified:
+  location:
+    url: "{{ jenkins_url }}"
+  sonarGlobalConfiguration:
+    buildWrapperEnabled: true
+    installations:
+      - name: sonarqube
+        serverUrl: "http://sonarqube:9000"
+        credentialsId: sonar-token
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - string:
+              scope: GLOBAL
+              id: sonar-token
+              description: "SonarQube analysis token"
+              secret: "${SONAR_TOKEN}"
+          - usernamePassword:
+              scope: GLOBAL
+              id: github-token
+              description: "GitHub fine-grained token: read repo and PRs, write commit statuses"
+              username: "{{ github_owner }}"
+              password: "${GITHUB_TOKEN}"
+          - file:
+              scope: GLOBAL
+              id: kubeconfig-taskboard
+              description: "k3s access for the jenkins-deployer service account ({{ app_namespace }} namespace only)"
+              fileName: kubeconfig
+              secretBytes: "${readFileBase64:/run/secrets/kubeconfig}"
+
+jobs:
+  - script: |
+      // One job that builds every branch and every pull request of the repository
+      multibranchPipelineJob('taskboard') {
+        displayName('Taskboard pipeline')
+        branchSources {
+          branchSource {
+            source {
+              github {
+                id('taskboard-github')
+                credentialsId('github-token')
+                repoOwner('{{ github_owner }}')
+                repository('{{ github_repo }}')
+                repositoryUrl('https://github.com/{{ github_owner }}/{{ github_repo }}')
+                configuredByUrl(true)
+                traits {
+                  gitHubBranchDiscovery { strategyId(1) }       // branches (except those already open as PRs)
+                  gitHubPullRequestDiscovery { strategyId(1) }  // PRs, built as if merged into main
+                }
+              }
+            }
+          }
+        }
+        orphanedItemStrategy { discardOldItems { numToKeep(10) } }
+        triggers { periodicFolderTrigger { interval('1d') } }   // daily rescan as a safety net; the webhook is the main trigger
+      }

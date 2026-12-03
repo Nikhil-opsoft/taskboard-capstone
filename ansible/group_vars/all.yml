@@ -15,3 +15,13 @@ cicd_network: cicd
 # Kubernetes (k3s)
 k3s_node_name: capstone
 app_namespace: taskboard
+
+# Jenkins (runs as a container on the host, configured entirely by JCasC)
+aws_region: ap-southeast-2
+kubectl_version: v1.37.2
+github_owner: Nikhil-opsoft
+github_repo: taskboard-capstone
+jenkins_url: "http://{{ ansible_host }}:8080/"
+jenkins_admin_password: "{{ lookup('ansible.builtin.password', secrets_dir + '/jenkins_admin_password chars=ascii_letters,digits length=24') }}"
+sonar_token: "{{ lookup('ansible.builtin.file', secrets_dir + '/sonar_token') }}"
+github_token: "{{ lookup('ansible.builtin.file', secrets_dir + '/github_token') }}"
