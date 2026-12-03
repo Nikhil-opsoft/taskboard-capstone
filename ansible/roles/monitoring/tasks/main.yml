@@ -1,0 +1,58 @@
+---
+- name: Monitoring directory
+  ansible.builtin.file:
+    path: /opt/monitoring
+    state: directory
+    mode: "0750"
+
+# ---------- Prometheus (Helm chart through k3s' Helm controller) ----------
+- name: Prometheus HelmChart resource (values come from monitoring/prometheus-values.yaml in the repo)
+  ansible.builtin.template:
+    src: prometheus-helmchart.yaml.j2
+    dest: /opt/monitoring/prometheus-helmchart.yaml
+    mode: "0640"
+
+- name: Install or upgrade Prometheus
+  ansible.builtin.command: k3s kubectl apply -f /opt/monitoring/prometheus-helmchart.yaml
+  register: prom_apply
+  changed_when: "'created' in prom_apply.stdout or 'configured' in prom_apply.stdout"
+
+# ---------- Grafana (plain manifests, provisioned from files) ----------
+- name: Grafana manifests
+  ansible.builtin.template:
+    src: grafana.yaml.j2
+    dest: /opt/monitoring/grafana.yaml
+    mode: "0600"   # contains the admin password
+  no_log: true
+
+- name: Apply Grafana namespace, secret, provisioning, deployment and service
+  ansible.builtin.command: k3s kubectl apply -f /opt/monitoring/grafana.yaml
+  register: grafana_apply
+  changed_when: "'created' in grafana_apply.stdout or 'configured' in grafana_apply.stdout"
+
+- name: Dashboard JSON from the repository
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../monitoring/dashboards/taskboard.json"
+    dest: /opt/monitoring/taskboard.json
+    mode: "0644"
+
+- name: Dashboard ConfigMap (Grafana loads every JSON file in it)
+  ansible.builtin.shell: >-
+    k3s kubectl -n {{ monitoring_namespace }} create configmap grafana-dashboards
+    --from-file=taskboard.json=/opt/monitoring/taskboard.json --dry-run=client -o yaml
+    | k3s kubectl apply -f -
+  register: dash_apply
+  changed_when: "'created' in dash_apply.stdout or 'configured' in dash_apply.stdout"
+
+# ---------- wait until both are running ----------
+- name: Wait for Grafana
+  ansible.builtin.command: k3s kubectl -n {{ monitoring_namespace }} rollout status deployment/grafana --timeout=300s
+  changed_when: false
+
+- name: Wait for the Prometheus server (the Helm controller installs it in the background)
+  ansible.builtin.command: k3s kubectl -n {{ monitoring_namespace }} rollout status deployment/prometheus-server --timeout=30s
+  register: prom_ready
+  until: prom_ready.rc == 0
+  retries: 20
+  delay: 15
+  changed_when: false

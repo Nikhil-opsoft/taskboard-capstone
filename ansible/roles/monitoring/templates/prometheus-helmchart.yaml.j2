@@ -1,0 +1,13 @@
+# Managed by Ansible. k3s' built-in Helm controller installs (and upgrades) the chart from this resource.
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: prometheus
+  namespace: kube-system
+spec:
+  repo: https://prometheus-community.github.io/helm-charts
+  chart: prometheus
+  targetNamespace: {{ monitoring_namespace }}
+  createNamespace: true
+  valuesContent: |-
+{{ lookup('ansible.builtin.file', playbook_dir + '/../monitoring/prometheus-values.yaml') | indent(4, true) }}

@@ -10,3 +10,4 @@
     - sonarqube     # code-quality server + quality gate (Docker Compose)
     - k3s           # single-node Kubernetes + app namespace + Jenkins deploy identity
     - jenkins       # CI server: container with Docker CLI, kubectl, AWS CLI, Trivy; JCasC; GitHub webhook
+    - monitoring    # Prometheus (app, node, Kubernetes metrics + alert rules) and Grafana (dashboard as code)
