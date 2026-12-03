@@ -37,17 +37,19 @@
     state: directory
     mode: "0750"
 
-- name: Plugin list and Dockerfile (the image build)
+- name: Plugin list (input of the image build)
   ansible.builtin.copy:
     src: plugins.txt
     dest: /opt/jenkins/plugins.txt
     mode: "0644"
+  register: plugins_file
 
-- name: Dockerfile
+- name: Dockerfile (input of the image build)
   ansible.builtin.template:
     src: Dockerfile.j2
     dest: /opt/jenkins/Dockerfile
     mode: "0644"
+  register: dockerfile
 
 - name: Compose file
   ansible.builtin.template:
@@ -81,10 +83,21 @@
   no_log: true
 
 # ---------- build and start ----------
-- name: Build the Jenkins image and start the container
-  ansible.builtin.command: docker compose -f /opt/jenkins/docker-compose.yml up -d --build
+# Rebuilding on every run produced a new image ID each time, which recreated (restarted) Jenkins on every run.
+# So the image is built only when its inputs changed or it does not exist yet.
+- name: Does the Jenkins image exist?
+  ansible.builtin.command: docker image inspect capstone-jenkins:local
+  register: jenkins_image
+  changed_when: false
+  failed_when: false
+
+- name: Build the Jenkins image (only when the Dockerfile or plugin list changed, or no image yet)
+  ansible.builtin.command: docker compose -f /opt/jenkins/docker-compose.yml build
+  when: plugins_file.changed or dockerfile.changed or jenkins_image.rc != 0
+
+- name: Start the container (recreated only if the image or compose file changed)
+  ansible.builtin.command: docker compose -f /opt/jenkins/docker-compose.yml up -d
   register: jenkins_up
-  # The image build log is always printed, so only a new/recreated/started container counts as a change
   changed_when: jenkins_up.stderr is search('Container jenkins\s+(Created|Recreated|Started)')
 
 - name: Apply a pending restart now (configuration or secrets changed)
