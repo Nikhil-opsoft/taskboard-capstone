@@ -42,6 +42,9 @@ spec:
           envFrom:
             - configMapRef:
                 name: taskboard-config
+          env:
+            - name: APP_VERSION        # part of the pod template, so a rollback also restores it
+              value: "__VERSION__"     # replaced by the pipeline with the image tag
           resources:
             requests:                  # what the scheduler reserves for the pod
               cpu: 100m
