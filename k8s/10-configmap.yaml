@@ -1,10 +1,11 @@
 # Non-secret configuration, given to the app as environment variables.
-# __VERSION__ is replaced by the pipeline with the image tag, so /api/info shows which build is running.
+# APP_VERSION is NOT here on purpose: it is set in the Deployment's pod template (20-deployment.yaml),
+# so it travels with the image. "kubectl rollout undo" restores the pod template but not ConfigMaps,
+# so a version kept here would show the wrong value after a rollback.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: taskboard-config
   namespace: taskboard
 data:
-  APP_VERSION: "__VERSION__"
   APP_ENVIRONMENT: "prod"
