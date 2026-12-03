@@ -1,5 +1,9 @@
 # Taskboard: capstone starter application
 
+> **DevOps capstone:** this repository also contains the full delivery environment (Terraform, Ansible,
+> Jenkinsfile, Dockerfile, Kubernetes manifests, monitoring). Start with the runbook in
+> [docs/README.md](docs/README.md); explanations are in [docs/EXPLAINED.md](docs/EXPLAINED.md).
+
 A small in-memory Task Board REST API (Java 17, Spring Boot 3.5, Maven). It is the
 application you will take from source code to a monitored deployment in the DevOps capstone.
 
