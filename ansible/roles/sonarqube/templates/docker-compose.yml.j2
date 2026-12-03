@@ -30,7 +30,9 @@ services:
       - sonar_extensions:/opt/sonarqube/extensions
       - sonar_logs:/opt/sonarqube/logs
     networks: [cicd]
-    mem_limit: 2g
+    # 3 Java processes (web, compute engine, search) at 512 MB heap each, plus native memory:
+    # 2g was too tight and the kernel OOM-killed the compute engine during an analysis
+    mem_limit: 3g
 
 volumes:
   sonar_db:
