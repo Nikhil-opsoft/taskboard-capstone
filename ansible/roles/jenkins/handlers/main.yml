@@ -1,0 +1,4 @@
+---
+# Jenkins reads JCasC, its secrets and the kubeconfig at start-up, so a change needs a restart
+- name: Restart Jenkins
+  ansible.builtin.command: docker compose -f /opt/jenkins/docker-compose.yml restart jenkins

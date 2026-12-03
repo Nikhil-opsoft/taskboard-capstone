@@ -1,0 +1,39 @@
+# Managed by Ansible. Official Jenkins LTS plus the tools the pipeline needs.
+FROM jenkins/jenkins:lts-jdk17
+
+USER root
+
+# Maven, Docker CLI (talks to the host's Docker through the mounted socket) and Trivy, from signed apt repositories
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl gnupg unzip maven \
+ && install -m 0755 -d /etc/apt/keyrings \
+ && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
+ && chmod a+r /etc/apt/keyrings/docker.asc \
+ && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list \
+ && curl -fsSL https://aquasecurity.github.io/trivy-repo/deb/public.key | gpg --dearmor -o /etc/apt/keyrings/trivy.gpg \
+ && echo "deb [signed-by=/etc/apt/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" > /etc/apt/sources.list.d/trivy.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends docker-ce-cli docker-buildx-plugin trivy \
+ && rm -rf /var/lib/apt/lists/*
+
+# kubectl matching the k3s version, checksum verified
+RUN curl -fsSLo /usr/local/bin/kubectl https://dl.k8s.io/release/{{ kubectl_version }}/bin/linux/amd64/kubectl \
+ && curl -fsSLo /tmp/kubectl.sha256 https://dl.k8s.io/release/{{ kubectl_version }}/bin/linux/amd64/kubectl.sha256 \
+ && echo "$(cat /tmp/kubectl.sha256)  /usr/local/bin/kubectl" | sha256sum -c - \
+ && chmod 0755 /usr/local/bin/kubectl && rm /tmp/kubectl.sha256
+
+# AWS CLI v2: logs Docker in to ECR using the EC2 instance role (no access keys anywhere)
+RUN curl -fsSLo /tmp/awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip \
+ && unzip -q /tmp/awscliv2.zip -d /tmp \
+ && /tmp/aws/install \
+ && rm -rf /tmp/aws /tmp/awscliv2.zip
+
+USER jenkins
+
+# Plugins baked into the image, so a rebuild needs no clicking in the UI
+COPY plugins.txt /usr/share/jenkins/ref/plugins.txt
+RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt
+
+# No setup wizard; all configuration comes from the JCasC file
+ENV JAVA_OPTS="-Djenkins.install.runSetupWizard=false -Xmx1g" \
+    CASC_JENKINS_CONFIG=/var/jenkins_conf/casc.yaml

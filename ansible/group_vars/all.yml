@@ -1,0 +1,27 @@
+# Non-root working user for daily administration (key-only login, sudo without password because it has no password)
+working_user: devops
+admin_pubkey_file: "~/.ssh/capstone.pub"
+
+# Secrets are generated on first run and kept on the laptop, outside the repository
+secrets_dir: "~/.capstone-secrets"
+sonar_db_password: "{{ lookup('ansible.builtin.password', secrets_dir + '/sonar_db_password chars=ascii_letters,digits length=24') }}"
+# SonarQube requires upper case, lower case, a digit and a special character: the fixed suffix guarantees all four
+sonar_admin_password: "{{ lookup('ansible.builtin.password', secrets_dir + '/sonar_admin_password chars=ascii_letters,digits length=24') }}#Sq9"
+sonar_url: "http://localhost:9000"
+sonar_gate_name: capstone-gate
+# Shared Docker network: Jenkins and SonarQube reach each other by name
+cicd_network: cicd
+
+# Kubernetes (k3s)
+k3s_node_name: capstone
+app_namespace: taskboard
+
+# Jenkins (runs as a container on the host, configured entirely by JCasC)
+aws_region: ap-southeast-2
+kubectl_version: v1.37.2
+github_owner: Nikhil-opsoft
+github_repo: taskboard-capstone
+jenkins_url: "http://{{ ansible_host }}:8080/"
+jenkins_admin_password: "{{ lookup('ansible.builtin.password', secrets_dir + '/jenkins_admin_password chars=ascii_letters,digits length=24') }}"
+sonar_token: "{{ lookup('ansible.builtin.file', secrets_dir + '/sonar_token') }}"
+github_token: "{{ lookup('ansible.builtin.file', secrets_dir + '/github_token') }}"

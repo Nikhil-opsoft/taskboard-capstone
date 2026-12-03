@@ -1,0 +1,39 @@
+---
+- name: Install base packages
+  ansible.builtin.apt:
+    name: [curl, unzip, git, jq, ca-certificates, gnupg, unattended-upgrades]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create the non-root working user
+  ansible.builtin.user:
+    name: "{{ working_user }}"
+    shell: /bin/bash
+    groups: sudo
+    append: true
+
+- name: Allow the working user to log in with the admin SSH key only
+  ansible.posix.authorized_key:
+    user: "{{ working_user }}"
+    key: "{{ lookup('file', admin_pubkey_file) }}"
+
+- name: Passwordless sudo for the working user (it has no password; login is key-only)
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/{{ working_user }}"
+    content: "{{ working_user }} ALL=(ALL) NOPASSWD:ALL\n"
+    mode: "0440"
+    validate: "visudo -cf %s"
+
+- name: Harden SSH (key-only, no root login, no password login)
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/10-hardening.conf
+    mode: "0644"
+    content: |
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PubkeyAuthentication yes
+      MaxAuthTries 3
+      X11Forwarding no
+  notify: Reload ssh

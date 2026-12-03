@@ -1,0 +1,13 @@
+---
+- name: Install the housekeeping script
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../scripts/host-housekeeping.sh"
+    dest: /usr/local/bin/host-housekeeping.sh
+    mode: "0755"
+
+- name: Run it every 15 minutes
+  ansible.builtin.cron:
+    name: capstone housekeeping
+    minute: "*/15"
+    job: /usr/local/bin/host-housekeeping.sh
+    user: root

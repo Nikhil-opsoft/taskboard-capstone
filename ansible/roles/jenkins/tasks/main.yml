@@ -1,0 +1,162 @@
+---
+# ---------- facts Jenkins needs from the host and the cluster ----------
+- name: Look up the docker group id (the Jenkins container joins it to use the Docker socket)
+  ansible.builtin.getent:
+    database: group
+    key: docker
+
+- name: Read the deploy service account token (the cluster fills it in a few seconds after creation)
+  ansible.builtin.shell: >-
+    k3s kubectl -n {{ app_namespace }} get secret jenkins-deployer-token
+    -o jsonpath='{.data.token}' | base64 -d
+  register: deployer_token
+  until: deployer_token.stdout | length > 0
+  retries: 10
+  delay: 3
+  changed_when: false
+  no_log: true
+
+- name: Read the cluster CA certificate
+  ansible.builtin.shell: >-
+    k3s kubectl -n {{ app_namespace }} get secret jenkins-deployer-token
+    -o jsonpath='{.data.ca\.crt}'
+  register: deployer_ca
+  changed_when: false
+
+- name: Facts for the templates
+  ansible.builtin.set_fact:
+    docker_gid: "{{ getent_group['docker'][1] }}"
+    k3s_deployer_token: "{{ deployer_token.stdout }}"
+    k3s_ca: "{{ deployer_ca.stdout }}"
+  no_log: true
+
+# ---------- Jenkins files on the host ----------
+- name: Jenkins directory
+  ansible.builtin.file:
+    path: /opt/jenkins
+    state: directory
+    mode: "0750"
+
+- name: Plugin list (input of the image build)
+  ansible.builtin.copy:
+    src: plugins.txt
+    dest: /opt/jenkins/plugins.txt
+    mode: "0644"
+  register: plugins_file
+
+- name: Dockerfile (input of the image build)
+  ansible.builtin.template:
+    src: Dockerfile.j2
+    dest: /opt/jenkins/Dockerfile
+    mode: "0644"
+  register: dockerfile
+
+- name: Compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: /opt/jenkins/docker-compose.yml
+    mode: "0644"
+
+- name: Configuration as Code
+  ansible.builtin.template:
+    src: casc.yaml.j2
+    dest: /opt/jenkins/casc.yaml
+    mode: "0644"
+  notify: Restart Jenkins
+
+- name: Secrets for Jenkins (root-only file, never in Git)
+  ansible.builtin.template:
+    src: jenkins.env.j2
+    dest: /opt/jenkins/jenkins.env
+    mode: "0600"
+  notify: Restart Jenkins
+  no_log: true
+
+- name: kubeconfig for the deploy identity (readable only by the jenkins user, uid 1000)
+  ansible.builtin.template:
+    src: kubeconfig.j2
+    dest: /opt/jenkins/kubeconfig
+    owner: "1000"
+    group: "1000"
+    mode: "0400"
+  notify: Restart Jenkins
+  no_log: true
+
+# ---------- build and start ----------
+# Rebuilding on every run produced a new image ID each time, which recreated (restarted) Jenkins on every run.
+# So the image is built only when its inputs changed or it does not exist yet.
+- name: Does the Jenkins image exist?
+  ansible.builtin.command: docker image inspect capstone-jenkins:local
+  register: jenkins_image
+  changed_when: false
+  failed_when: false
+
+- name: Build the Jenkins image (only when the Dockerfile or plugin list changed, or no image yet)
+  ansible.builtin.command: docker compose -f /opt/jenkins/docker-compose.yml build
+  when: plugins_file.changed or dockerfile.changed or jenkins_image.rc != 0
+
+- name: Start the container (recreated only if the image or compose file changed)
+  ansible.builtin.command: docker compose -f /opt/jenkins/docker-compose.yml up -d
+  register: jenkins_up
+  changed_when: jenkins_up.stderr is search('Container jenkins\s+(Created|Recreated|Started)')
+
+- name: Apply a pending restart now (configuration or secrets changed)
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until Jenkins answers
+  ansible.builtin.uri:
+    url: http://localhost:8080/login
+    status_code: 200
+  register: jenkins_login
+  until: jenkins_login.status == 200
+  retries: 40
+  delay: 10
+
+# ---------- GitHub webhook (created or updated, because the IP changes after a rebuild) ----------
+- name: Read the repository's webhooks
+  ansible.builtin.uri:
+    url: "https://api.github.com/repos/{{ github_owner }}/{{ github_repo }}/hooks"
+    headers:
+      Authorization: "Bearer {{ github_token }}"
+      Accept: application/vnd.github+json
+  register: gh_hooks
+  no_log: true
+
+- name: Find the Jenkins webhook, if any
+  ansible.builtin.set_fact:
+    jenkins_hooks: "{{ gh_hooks.json | selectattr('config.url', 'search', 'github-webhook') | list }}"
+    webhook_url: "{{ jenkins_url }}github-webhook/"
+
+- name: Create the webhook (push and pull request events)
+  ansible.builtin.uri:
+    url: "https://api.github.com/repos/{{ github_owner }}/{{ github_repo }}/hooks"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ github_token }}"
+      Accept: application/vnd.github+json
+    body_format: json
+    body:
+      name: web
+      active: true
+      events: [push, pull_request]
+      config: { url: "{{ webhook_url }}", content_type: json, insecure_ssl: "0" }
+    status_code: 201
+  when: jenkins_hooks | length == 0
+  changed_when: true
+  no_log: true
+
+- name: Point an existing webhook at the current Jenkins address
+  ansible.builtin.uri:
+    url: "https://api.github.com/repos/{{ github_owner }}/{{ github_repo }}/hooks/{{ jenkins_hooks[0].id }}"
+    method: PATCH
+    headers:
+      Authorization: "Bearer {{ github_token }}"
+      Accept: application/vnd.github+json
+    body_format: json
+    body:
+      active: true
+      events: [push, pull_request]
+      config: { url: "{{ webhook_url }}", content_type: json, insecure_ssl: "0" }
+  when: jenkins_hooks | length > 0 and jenkins_hooks[0].config.url != webhook_url
+  changed_when: true
+  no_log: true

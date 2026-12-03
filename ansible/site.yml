@@ -1,0 +1,12 @@
+---
+- name: Configure the capstone host
+  hosts: capstone
+  become: true
+  roles:
+    - common        # base packages, working user, SSH hardening
+    - docker        # container engine (Jenkins builds images on the host)
+    - java          # JDK 17 + Maven for builds
+    - housekeeping  # health-check / cleanup script on cron
+    - sonarqube     # code-quality server + quality gate (Docker Compose)
+    - k3s           # single-node Kubernetes + app namespace + Jenkins deploy identity
+    - jenkins       # CI server: container with Docker CLI, kubectl, AWS CLI, Trivy; JCasC; GitHub webhook

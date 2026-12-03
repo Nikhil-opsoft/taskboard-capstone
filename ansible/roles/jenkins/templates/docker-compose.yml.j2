@@ -1,0 +1,28 @@
+# Managed by Ansible
+services:
+  jenkins:
+    build: .
+    image: capstone-jenkins:local
+    container_name: jenkins
+    restart: unless-stopped
+    env_file: jenkins.env            # admin password, SonarQube token, GitHub token (root-only file, never in Git)
+    environment:
+      AWS_REGION: "{{ aws_region }}"
+      AWS_DEFAULT_REGION: "{{ aws_region }}"
+    ports: ["8080:8080"]
+    group_add: ["{{ docker_gid }}"]  # may use the host's Docker socket to build images
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./casc.yaml:/var/jenkins_conf/casc.yaml:ro
+      - ./kubeconfig:/run/secrets/kubeconfig:ro
+    networks: [cicd]
+    mem_limit: 2g
+
+volumes:
+  jenkins_home:
+
+networks:
+  cicd:
+    name: {{ cicd_network }}
+    external: true                   # created by the SonarQube stack; Jenkins and SonarQube reach each other by name
