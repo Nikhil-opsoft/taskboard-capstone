@@ -1,0 +1,30 @@
+Capstone - rolling update and rollback evidence (3 Dec 2026, server as user devops)
+
+Rolling updates done by the pipeline on every merge to main (versions seen at http://52.65.216.90/api/info):
+  main-1-fabe5c2 -> main-3-7d08df9 -> main-4-5cbea2b -> main-5-713a83f -> main-6-23a9b50
+
+Rollback (main-6 -> main-5):
+devops@ip-10-20-1-109:~$ kubectl -n taskboard rollout undo deployment/taskboard && kubectl -n taskboard rollout status deployment/taskboard
+deployment.apps/taskboard rolled back
+Waiting for deployment "taskboard" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "taskboard" rollout to finish: 1 old replicas are pending termination...
+deployment "taskboard" successfully rolled out
+
+After the rollback, /api/info:
+{"environment":"prod","app":"taskboard","version":"main-5-713a83f","hostname":"taskboard-b5785fb79-rsnsf"}
+
+devops@ip-10-20-1-109:~$ kubectl -n taskboard rollout history deployment/taskboard
+REVISION  CHANGE-CAUSE
+1         Jenkins build 1: main-1-fabe5c2
+2         Jenkins build 3: main-3-7d08df9
+3         Jenkins build 4: main-4-5cbea2b
+5         Jenkins build 6: main-6-23a9b50
+6         Jenkins build 5: main-5-713a83f      <- the rolled-back template, re-activated as a new revision
+
+Notes:
+- The change-cause on every revision is written by the pipeline (kubectl annotate ... kubernetes.io/change-cause).
+- Revision 4 (main-5) disappears and returns as revision 6: Kubernetes re-uses the old template and gives it a new number.
+- Rolling update with maxUnavailable: 0 / maxSurge: 1: a new pod must be ready before an old one is removed,
+  so 2 pods served throughout; the watcher loop showed no failed requests.
+- kubectl warned that the last-applied annotation is not updated by a rollback. The next pipeline run applies the
+  manifests from Git again, so the cluster returns to what main describes (fix forward through a PR).

@@ -6,6 +6,8 @@ server, **Jenkins** builds, checks and deploys every change, and **Prometheus/Gr
 
 - Plain-language explanation of every part and answers to the review questions: [EXPLAINED.md](EXPLAINED.md)
 - Incidents found and fixed while building it: [INCIDENTS.md](INCIDENTS.md)
+- Mentor-injected failure drills: [FAILURE-DRILLS.md](FAILURE-DRILLS.md)
+- Evidence (screenshots, alert test, rollback, destroy and rebuild): [evidence/](evidence/README.md)
 
 ## Architecture
 
@@ -76,7 +78,7 @@ flowchart LR
 | `k8s/` | Namespace, ConfigMap, Deployment, Service, Ingress |
 | `monitoring/` | Prometheus chart values and alert rules, Grafana dashboard JSON |
 | `scripts/` | `rebuild.sh`, `teardown.sh`, `make-inventory.sh`, `host-housekeeping.sh` (cron) |
-| `docs/` | This runbook, `EXPLAINED.md`, `INCIDENTS.md` |
+| `docs/` | This runbook, `EXPLAINED.md`, `INCIDENTS.md`, `FAILURE-DRILLS.md`, `evidence/` (screenshots and test output) |
 
 ## One-time setup (before the first build)
 
