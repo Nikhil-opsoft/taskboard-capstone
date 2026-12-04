@@ -78,7 +78,7 @@ flowchart LR
 | `k8s/` | Namespace, ConfigMap, Deployment, Service, Ingress |
 | `monitoring/` | Prometheus chart values and alert rules, Grafana dashboard JSON |
 | `scripts/` | `rebuild.sh`, `teardown.sh`, `make-inventory.sh`, `host-housekeeping.sh` (cron) |
-| `docs/` | This runbook, `EXPLAINED.md`, `INCIDENTS.md` |
+| `docs/` | This runbook, `EXPLAINED.md`, `INCIDENTS.md`, `FAILURE-DRILLS.md`, `evidence/` (screenshots and test output) |
 
 ## One-time setup (before the first build)
 
