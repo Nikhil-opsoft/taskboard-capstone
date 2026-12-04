@@ -6,6 +6,8 @@ server, **Jenkins** builds, checks and deploys every change, and **Prometheus/Gr
 
 - Plain-language explanation of every part and answers to the review questions: [EXPLAINED.md](EXPLAINED.md)
 - Incidents found and fixed while building it: [INCIDENTS.md](INCIDENTS.md)
+- Mentor-injected failure drills: [FAILURE-DRILLS.md](FAILURE-DRILLS.md)
+- Evidence (screenshots, alert test, rollback, destroy and rebuild): [evidence/](evidence/README.md)
 
 ## Architecture
 

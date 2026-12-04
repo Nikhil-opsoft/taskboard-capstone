@@ -1,0 +1,16 @@
+Capstone - alert test: fire and recover (3 Dec 2026, UTC)
+
+Fault injected (server, as devops):  kubectl -n taskboard scale deployment/taskboard --replicas=0   at 09:55:35
+Recovery:                           kubectl -n taskboard scale deployment/taskboard --replicas=2   at about 09:59
+
+Prometheus ALERTS series (query_range over the test window):
+  TaskboardReplicasMissing   pending  -> firing from 09:57:59 to 09:59:44   (rule: available replicas < 2 for 2m)
+  TaskboardDown              pending  -> firing from 09:57:14 to 09:59:14   (rule: no taskboard pod scraped for 1m)
+
+After recovery: 2 replicas available; all 6 rules back to inactive (screenshot 13-alerts-recovered.png).
+
+An earlier attempt (09:50) recovered after about 1 minute: both alerts reached only "pending" and never fired.
+That is the "for:" duration working as intended: a short blip does not raise an alert.
+
+Screenshots: 12-alert-taskboarddown-firing.png (TaskboardDown firing, ReplicasMissing pending),
+             13-alerts-recovered.png (all inactive after recovery).

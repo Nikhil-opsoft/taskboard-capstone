@@ -1,0 +1,24 @@
+Capstone - destroy and rebuild proof (3 Dec 2026)
+
+1) Teardown:  scripts/teardown.sh   (log: ~/teardown-<timestamp>.log in WSL)
+   Destroy complete! Resources: 30 destroyed.
+   Verified directly with the AWS APIs afterwards:
+     instance i-075f905038f4e8ad4 = terminated; its volume = does not exist; security group and rules = do not exist;
+     VPC, Elastic IP, ECR repository, IAM role = gone; S3 buckets = only taskboard-capstone-tfstate-337869307367 (kept on purpose).
+   Note: the tagging API listed some deleted resources for a few minutes after the destroy (its index updates with a delay).
+
+2) Rebuild:   time scripts/rebuild.sh   (log: ~/rebuild-<timestamp>.log in WSL)
+   Terraform apply -> inventory from the Terraform output -> wait for SSH -> ansible-playbook site.yml
+   PLAY RECAP: ok=62 failed=0 unreachable=0
+   Total time: real 20m13.9s. No manual step.
+   New Elastic IP: 54.153.146.70 (the old one, 52.65.216.90, was released by the teardown)
+
+3) Automatic first deployment after the rebuild (nobody pushed or clicked anything):
+   GitHub webhook re-pointed by Ansible:  http://54.153.146.70:8080/github-webhook/
+   SonarQube UP (fresh instance; Ansible created a new Jenkins token because the saved one was no longer valid)
+   Jenkins (fresh, JCasC) indexed the repository and built main #1:
+     Checkout, Maven build and test, SonarQube analysis, Quality gate, Docker build, Trivy scan, Push to ECR, Deploy to k3s: all SUCCESS
+   App: {"version":"main-1-ce22e42","app":"taskboard","environment":"prod","hostname":"taskboard-c8f447d47-8k2tk"}
+        (ce22e42 = the same main commit that ran before the teardown)
+   Prometheus: 2 taskboard targets up
+   Grafana: dashboard "Taskboard overview" provisioned from monitoring/dashboards/taskboard.json
