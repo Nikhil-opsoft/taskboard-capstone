@@ -28,6 +28,13 @@ resource "aws_instance" "host" {
   }
 
   tags = { Name = "${var.project}-host" }
+
+  # Canonical publishes a new Ubuntu image every few weeks. Without this, every new image would make Terraform
+  # replace (delete and recreate) the running server. A rebuild from scratch still picks up the latest image;
+  # the running server is patched in place by apt instead.
+  lifecycle {
+    ignore_changes = [ami]
+  }
 }
 
 # Fixed public IP: survives stop/start, so the webhook and URLs do not change
